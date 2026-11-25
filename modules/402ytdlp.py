@@ -41,7 +41,8 @@ class Ytdlp(Module):
         "av1_to_h265": False, # 开启后将下载的 AV1 视频通过 GPU 转为 H.265 再发送
         "ffmpeg_path": "ffmpeg",
         "ffprobe_path": "ffprobe",
-        "h265_encoder": "hevc_qsv", # NVIDIA显卡evc_nvenc Intel核显hevc_qsv AMD核显hevc_amf
+        "h265_encoder": "hevc_vaapi", # Linux Intel/AMD 用 hevc_vaapi；NVIDIA 改 hevc_nvenc；纯 CPU 用 libx265
+        "vaapi_device": "", # 留空由 ffmpeg 自动选择第一个 DRM render 节点
         "conversion_timeout": 600,
         "ydl": {
             "paths": {
@@ -252,11 +253,24 @@ class Ytdlp(Module):
             ) as output:
                 output_path = output.name
             self.printf("视频为 AV1，正在使用 GPU 转码为 H.265")
+            video_encoder = str(self.config["h265_encoder"])
+            ffmpeg_cmd = [
+                self.config["ffmpeg_path"], "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            ]
+            if video_encoder.endswith("_vaapi"):
+                vaapi_device = str(self.config.get("vaapi_device") or "").strip()
+                device = f"vaapi=va:{vaapi_device}" if vaapi_device else "vaapi=va"
+                ffmpeg_cmd += ["-init_hw_device", device, "-filter_hw_device", "va"]
+            ffmpeg_cmd += ["-i", file_path, "-map", "0:v:0", "-map", "0:a?"]
+            if video_encoder.endswith("_vaapi"):
+                # VAAPI 编码器只接受显存帧，先把解码后的 NV12 帧上传。
+                ffmpeg_cmd += ["-vf", "format=nv12,hwupload"]
+            ffmpeg_cmd += [
+                "-c:v", video_encoder, "-tag:v", "hvc1",
+                "-c:a", "aac", "-movflags", "+faststart", output_path,
+            ]
             result = subprocess.run(
-                [self.config["ffmpeg_path"], "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                 "-i", file_path, "-map", "0:v:0", "-map", "0:a?",
-                 "-c:v", self.config["h265_encoder"], "-tag:v", "hvc1",
-                 "-c:a", "aac", "-movflags", "+faststart", output_path],
+                ffmpeg_cmd,
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=self.config["conversion_timeout"], check=False,
             )

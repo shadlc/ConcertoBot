@@ -184,7 +184,8 @@ class Jiandan(Module):
         """使用 LLM 对初筛结果进行二次筛选"""
         prompt = self.get_jiandan_config_value(config, "llm_prompt", "")
         if not prompt:
-            return False
+            self.warnf("[AI筛选] 未配置 llm_prompt，本次跳过 AI 筛选")
+            return None
         model_name = self.get_jiandan_config_value(config, "llm_model")
         messages = self.build_jiandan_llm_messages(item, prompt)
         result = ""
@@ -206,17 +207,22 @@ class Jiandan(Module):
 
     async def filter_jiandan_items_with_llm(
         self, items: list[dict], config: dict[str, Any], limit: int
-    ) -> list[dict]:
-        """通过 LLM 从候选列表中筛选可发送帖子"""
+    ) -> list[dict] | None:
+        """通过 LLM 从候选列表中筛选可发送帖子
+
+        返回 None：AI 不可用或调用异常，调用方应回退本地筛选
+        返回空列表：AI 正常执行但拒绝了全部候选，调用方本次不应发送
+        """
         if not items or limit <= 0:
             return []
         if not self.robot.func.get("async_llm_chat"):
-            return []
+            self.warnf("[AI筛选] 未注册 async_llm_chat，本次跳过 AI 筛选")
+            return None
         selected = []
         for item in items:
             accepted = await self.jiandan_llm_accept(item, config)
             if accepted is None:
-                return []
+                return None
             if accepted:
                 selected.append(item)
                 if len(selected) >= limit:
@@ -292,12 +298,15 @@ class Jiandan(Module):
             return []
         llm_candidates = candidates[: max(llm_batch_limit * 2, batch_limit)]
         llm_selected = await self.filter_jiandan_items_with_llm(llm_candidates, config, llm_batch_limit)
-        if llm_selected:
-            self.printf(f"[AI筛选] 通过 {len(llm_selected)} 张，使用扩展上限 {llm_batch_limit}")
-            return llm_selected[:llm_batch_limit]
-        selected = candidates[:batch_limit]
-        self.printf(f"[本地筛选] 使用本地结果 {len(selected)} 张")
-        return selected
+        if llm_selected is None:
+            selected = candidates[:batch_limit]
+            self.printf(f"[本地筛选] AI 不可用，回退本地 {len(selected)} 张")
+            return selected
+        if not llm_selected:
+            self.printf("[AI筛选] 候选全部未通过，本次不发送")
+            return []
+        self.printf(f"[AI筛选] 通过 {len(llm_selected)} 张，使用扩展上限 {llm_batch_limit}")
+        return llm_selected[:llm_batch_limit]
 
     async def jiandan_msg_task(self, owner: str, config: dict[str, Any]) -> None:
         """自动煎蛋网"""
