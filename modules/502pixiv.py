@@ -115,10 +115,27 @@ class Pixiv(Module):
             self.errorf(traceback.format_exc())
             nodes = self.node(f"PID：{target_id}\n错误：{e}")
             self.robot.admin_notify("Pixiv内容处理失败", nodes, self.event)
-            return self.reply(str(e), reply=True)
+            return self.reply(self._brief_error(e), reply=True)
+
+    @staticmethod
+    def _brief_error(err: Exception) -> str:
+        """异常提示返回"""
+        if isinstance(err, httpx.TimeoutException):
+            return "Pixiv解析失败：连接超时，稍后再试"
+        if isinstance(err, httpx.HTTPError):
+            return "Pixiv解析失败：连接中断，稍后再试"
+        if isinstance(err, ReferenceError) and (
+            "登录态" in str(err) or "权限" in str(err)
+        ):
+            return "Pixiv解析失败：登录态无效或没有访问权限"
+        if isinstance(err, ReferenceError):
+            return "Pixiv解析失败：没取到作品内容"
+        if isinstance(err, ValueError):
+            return "Pixiv解析失败：内容不受支持"
+        return "Pixiv解析失败：处理异常"
 
     def _get_pixiv_target(self) -> tuple[str, str] | None:
-        """从当前消息或被回复消息中提取Pixiv作品或集合ID。"""
+        """从当前消息或被回复消息中提取Pixiv作品或集合ID"""
         messages = [self.event.text]
         if self.is_reply() and (reply := self.get_reply()):
             messages.append(reply)

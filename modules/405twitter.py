@@ -89,7 +89,18 @@ class Twitter(Module):
             self.errorf(traceback.format_exc())
             nodes = self.node(f"URL：{url}\n错误：{e}")
             self.robot.admin_notify("推特内容处理失败", nodes, self.event)
-            return self.reply(str(e), reply=True)
+            return self.reply(self._brief_error(e), reply=True)
+
+    @staticmethod
+    def _brief_error(err: Exception) -> str:
+        """异常提示返回"""
+        if isinstance(err, httpx.TimeoutException):
+            return "推特解析失败：连接超时，稍后再试"
+        if isinstance(err, httpx.HTTPError):
+            return "推特解析失败：连接中断，稍后再试"
+        if isinstance(err, ReferenceError):
+            return "推特解析失败：没取到推文内容"
+        return "推特解析失败：处理异常"
 
     def _reply_tweet_media(
         self,
@@ -98,7 +109,7 @@ class Twitter(Module):
         gif_data: list[str],
         video_urls: list[str],
     ):
-        """文字与普通图片共用节点，GIF 和视频分别使用独立节点。"""
+        """文字与普通图片共用节点，GIF 和视频分别使用独立节点"""
         media_count = len(image_data) + len(gif_data) + len(video_urls)
         text_parts = [caption] if caption and not 0 < media_count <= 2 else []
         text_parts.extend(f"[CQ:image,file=base64://{data}]" for data in image_data)
@@ -115,7 +126,7 @@ class Twitter(Module):
         if Utils.status_ok(result):
             return result
 
-        # 统一处理图文、GIF 和视频发送失败时的链接回退。
+        # 统一处理图文、GIF 和视频发送失败时的链接回退
         fallback = [caption] if caption else []
         fallback.extend(
             Utils.get_img_url(self.robot, f"base64://{data}")
@@ -125,7 +136,7 @@ class Twitter(Module):
         return self.reply("\n".join(fallback), reply=True)
 
     def _get_tweet_url(self) -> str:
-        """从当前消息或被回复消息中提取推特/X链接。"""
+        """从当前消息或被回复消息中提取推特/X链接"""
         messages = [self.event.text]
         if self.is_reply() and (reply := self.get_reply()):
             messages.append(reply)
@@ -136,7 +147,7 @@ class Twitter(Module):
         return ""
 
     def get_media(self, url: str) -> tuple[str, list[str], list[str], list[str]]:
-        """读取推文正文、图片、GIF 和视频地址。"""
+        """读取推文正文、图片、GIF 和视频地址"""
         username, tweet_id = self._parse_tweet_url(url)
         api_url = self.config["api"].format(username=username, tweet_id=tweet_id)
         headers = {
@@ -182,7 +193,7 @@ class Twitter(Module):
         tweet: dict,
         depth: int = 0,
     ) -> tuple[list[str], list[str], list[tuple[dict, dict]]]:
-        """收集当前推文及嵌套转发内容，避免重复解析媒体逻辑。"""
+        """收集当前推文及嵌套转发内容，避免重复解析媒体逻辑"""
         captions = []
         caption_parts = []
         if author := self._get_tweet_author(tweet):
@@ -215,13 +226,13 @@ class Twitter(Module):
 
     @staticmethod
     def _get_tweet_text(tweet: dict) -> str:
-        """读取推文正文。"""
+        """读取推文正文"""
         text = tweet.get("text", "")
         return text.strip() if isinstance(text, str) else ""
 
     @staticmethod
     def _get_tweet_author(tweet: dict) -> str:
-        """读取推文作者名称和用户名。"""
+        """读取推文作者名称和用户名"""
         author = tweet.get("author")
         if not isinstance(author, dict):
             return ""
@@ -237,7 +248,7 @@ class Twitter(Module):
 
     @staticmethod
     def _get_image_urls(media: dict) -> list[str]:
-        """读取推文中的图片地址。"""
+        """读取推文中的图片地址"""
         image_urls = []
         for photo in media.get("photos") or []:
             if isinstance(photo, dict) and isinstance(photo.get("url"), str):
@@ -246,7 +257,7 @@ class Twitter(Module):
 
     @staticmethod
     def _get_video_items(media: dict) -> list[dict]:
-        """兼容 FxTwitter 的 videos、gifs 和 all 媒体字段。"""
+        """兼容 FxTwitter 的 videos、gifs 和 all 媒体字段"""
         videos = media.get("videos") or media.get("gifs") or []
         if videos:
             return [video for video in videos if isinstance(video, dict)]
@@ -258,7 +269,7 @@ class Twitter(Module):
 
     @classmethod
     def _get_nested_tweet(cls, tweet: dict) -> dict | None:
-        """读取 FxTwitter 常见的引用或转发推文字段。"""
+        """读取 FxTwitter 常见的引用或转发推文字段"""
         for key in cls.NESTED_TWEET_KEYS:
             nested = tweet.get(key)
             if not isinstance(nested, dict):
@@ -270,7 +281,7 @@ class Twitter(Module):
 
     @staticmethod
     def _parse_tweet_url(url: str) -> tuple[str, str]:
-        """从推文链接中提取用户名和推文 ID。"""
+        """从推文链接中提取用户名和推文 ID"""
         match = re.search(
             r"https?://(?:www\.)?(?:twitter\.com|x\.com)/"
             r"([A-Za-z0-9_]+)/status/(\d+)",
@@ -282,7 +293,7 @@ class Twitter(Module):
         return match.group(1), match.group(2)
 
     def _download_images_as_base64(self, image_urls: list[str], referer: str) -> list[str]:
-        """下载推特图片并转换为 Base64，避免客户端直连图片域名。"""
+        """下载推特图片并转换为 Base64，避免客户端直连图片域名"""
         headers = {
             "User-Agent": self.config["user_agent"],
             "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
@@ -310,7 +321,7 @@ class Twitter(Module):
 
     @staticmethod
     def _is_gif_media(media: dict, video: dict) -> bool:
-        """判断 FxTwitter 返回的视频是否来自 GIF 帖子。"""
+        """判断 FxTwitter 返回的视频是否来自 GIF 帖子"""
         video_url = str(video.get("url", "")).lower()
         media_type = str(video.get("type", "")).lower()
         media_format = str(video.get("format", "")).lower()
@@ -329,7 +340,7 @@ class Twitter(Module):
         return False
 
     def _convert_video_to_gif(self, video_url: str, referer: str) -> str:
-        """下载视频并转换为保留原尺寸和帧时间的 GIF。"""
+        """下载视频并转换为保留原尺寸和帧时间的 GIF"""
         headers = {
             "User-Agent": self.config["user_agent"],
             "Accept": "video/mp4,video/*;q=0.9,*/*;q=0.8",
@@ -349,7 +360,7 @@ class Twitter(Module):
             return ""
 
     def _download_video(self, video_url: str, target_path: Path, headers: dict[str, str]) -> None:
-        """下载 GIF 源视频并限制临时文件大小。"""
+        """下载 GIF 源视频并限制临时文件大小"""
         total_bytes = 0
         with httpx.Client(follow_redirects=True, timeout=self.config["video_timeout"]) as client:
             with client.stream("GET", video_url, headers=headers) as response:
@@ -365,7 +376,7 @@ class Twitter(Module):
                         video_file.write(chunk)
 
     def _run_ffmpeg(self, source_path: Path, output_path: Path) -> None:
-        """使用调色板转换 GIF，并限制输出帧率。"""
+        """使用调色板转换 GIF，并限制输出帧率"""
         max_gif_fps = int(self.config["max_gif_fps"])
         if max_gif_fps <= 0:
             raise ValueError("GIF 最大帧率必须大于 0")

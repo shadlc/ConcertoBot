@@ -51,7 +51,18 @@ class Rednote(Module):
             self.reply(msg)
         except Exception as e: # pylint: disable=broad-exception-caught
             self.errorf(traceback.format_exc())
-            return self.reply_forward(self.node(f"{e}"), source="小红书视频处理失败")
+            return self.reply(self._brief_error(e), reply=True)
+
+    @staticmethod
+    def _brief_error(err: Exception) -> str:
+        """异常提示返回"""
+        if isinstance(err, httpx.TimeoutException):
+            return "小红书解析失败：连接超时，稍后再试"
+        if isinstance(err, httpx.HTTPError):
+            return "小红书解析失败：连接中断，稍后再试"
+        if isinstance(err, ReferenceError):
+            return "小红书解析失败：没找到视频，可能是图文或需要登录"
+        return "小红书解析失败：处理异常"
 
     def get_play_url(self, url: str) -> str:
         """获取视频信息"""

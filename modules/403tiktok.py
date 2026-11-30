@@ -108,10 +108,27 @@ class Tiktok(Module):
             self.errorf(traceback.format_exc())
             nodes = self.node(f"URL：{url}\n错误：{e}")
             self.robot.admin_notify("抖音处理失败", nodes, self.event)
-            return self.reply(str(e), reply=True)
+            return self.reply(self._brief_error(e), reply=True)
+
+    @staticmethod
+    def _brief_error(err: Exception) -> str:
+        """异常提示返回"""
+        if isinstance(err, httpx.TimeoutException):
+            return "抖音解析失败：连接超时，稍后再试"
+        if isinstance(err, httpx.HTTPError):
+            return "抖音解析失败：连接中断，稍后再试"
+        if isinstance(err, ReferenceError) and "汽水音乐" in str(err):
+            return "抖音解析失败：汽水音乐链接暂不支持"
+        if isinstance(err, ReferenceError):
+            return "抖音解析失败：没取到图文，可能不支持或Cookie失效"
+        if isinstance(err, ValueError):
+            return "抖音解析失败：内容不受支持"
+        if isinstance(err, RuntimeError):
+            return "抖音解析失败：解析服务异常"
+        return "抖音解析失败：处理异常"
 
     def _reply_post_media(self, caption: str, image_data: list[str], video_urls: list[str]):
-        """文字与图片共用节点，视频使用独立节点。"""
+        """文字与图片共用节点，视频使用独立节点"""
         media_count = len(image_data) + len(video_urls)
         text_parts = [caption] if caption and not 0 < media_count <= 2 else []
         text_parts.extend(f"[CQ:image,file=base64://{data}]" for data in image_data)
@@ -127,25 +144,25 @@ class Tiktok(Module):
         if Utils.status_ok(result):
             return result
 
-        # 统一处理图文和视频发送失败时的链接回退。
+        # 统一处理图文和视频发送失败时的链接回退
         fallback = [caption] if caption else []
         fallback.extend(Utils.get_img_url(self.robot, f"base64://{data}") for data in image_data)
         fallback.extend(Utils.get_video_url(self.robot, url) for url in video_urls)
         return self.reply("\n".join(fallback), reply=True)
 
     def _extract_source_url(self) -> str:
-        """从当前消息或被回复消息中提取抖音/TikTok链接。"""
+        """从当前消息或被回复消息中提取抖音/TikTok链接"""
         messages = [self.event.text]
         if self.is_reply() and (reply := self.get_reply()):
             messages.append(reply)
         for message in messages:
             match = re.search(self.video_pattern, message, re.IGNORECASE)
             if match:
-                return match.group(0).rstrip(".,，。!！?？)）]>")
+                return match.group(0).rstrip(".,，!！?？)）]>")
         return ""
 
     def get_media(self, url: str) -> tuple[str, list[str], list[str]]:
-        """解析并返回正文、图片数据和视频地址。"""
+        """解析并返回正文、图片数据和视频地址"""
         page_url = url
         caption = ""
         try:
@@ -168,7 +185,7 @@ class Tiktok(Module):
             raise ReferenceError("未找到图文地址，或Cookie已失效") from error
 
     def _parse_image_media(self, page_url: str, page: str) -> tuple[str, list[str], list[str]]:
-        """解析混合图集中的图片和视频，并下载图片。"""
+        """解析混合图集中的图片和视频，并下载图片"""
         image_urls, video_urls = self._extract_slides(page)
         caption = self._extract_caption(page)
         if not (image_urls or video_urls) and (detail := self._fetch_image_detail(page_url)):
@@ -185,19 +202,19 @@ class Tiktok(Module):
 
     @staticmethod
     def _is_image_page(url: str) -> bool:
-        """根据最终页面路径识别抖音图文或 TikTok 图片帖。"""
+        """根据最终页面路径识别抖音图文或 TikTok 图片帖"""
         path = urlparse(url).path.lower().rstrip("/")
         return any(part in path for part in ("/note/", "/slides/", "/photo/"))
 
     @staticmethod
     def _is_music_page(url: str) -> bool:
-        """识别汽水音乐分享页，避免将歌曲链接交给视频解析器。"""
+        """识别汽水音乐分享页，避免将歌曲链接交给视频解析器"""
         parsed = urlparse(url)
         hostname = (parsed.hostname or "").lower().rstrip(".")
         return hostname == "music.douyin.com" or parsed.path.lower().startswith("/qishui/")
 
     def _fetch_page(self, url: str, *, user_agent: str | None = None) -> tuple[str, str]:
-        """在抖音/TikTok域名内手动跟踪重定向并获取页面。"""
+        """在抖音/TikTok域名内手动跟踪重定向并获取页面"""
         current_url = url
         with httpx.Client(follow_redirects=False, timeout=self.config["page_timeout"]) as client:
             for _ in range(self.config["max_redirects"]):
@@ -221,15 +238,15 @@ class Tiktok(Module):
         raise RuntimeError("页面重定向次数超过限制")
 
     def _fetch_image_detail(self, page_url: str) -> dict | list | None:
-        """携带 Cookie 读取桌面作品页，补充分享页中缺失的图集。"""
+        """携带 Cookie 读取桌面作品页，补充分享页中缺失的图集"""
         if not self._is_douyin_url(page_url):
             return None
         match = re.search(r"/(?:note|slides|video)/(\d+)", urlparse(page_url).path)
         if not match:
             return None
 
-        # 手机分享页可能只有前端壳；桌面页需使用有效的访客 Cookie。
-        # 使用桌面 UA，避免再次跳转到手机分享页。
+        # 手机分享页可能只有前端壳；桌面页需使用有效的访客 Cookie
+        # 使用桌面 UA，避免再次跳转到手机分享页
         try:
             _, content = self._fetch_page(
                 f"https://www.douyin.com/note/{match.group(1)}",
@@ -254,7 +271,7 @@ class Tiktok(Module):
         referer: str | None = None,
         cookie_url: str | None = None,
     ) -> dict[str, str]:
-        """生成页面、接口和图片请求共用的请求头。"""
+        """生成页面、接口和图片请求共用的请求头"""
         headers = {
             "User-Agent": self.config["user_agent"],
             "Accept": accept,
@@ -266,12 +283,12 @@ class Tiktok(Module):
 
     @classmethod
     def _get_site_referer(cls, url: str) -> str:
-        """根据站点生成默认 Referer。"""
+        """根据站点生成默认 Referer"""
         return "https://www.douyin.com/" if cls._is_douyin_url(url) else "https://www.tiktok.com/"
 
     @classmethod
     def _is_douyin_url(cls, url: str) -> bool:
-        """判断链接是否属于抖音站点。"""
+        """判断链接是否属于抖音站点"""
         hostname = (urlparse(url).hostname or "").lower().rstrip(".")
         return any(
             hostname == domain or hostname.endswith(f".{domain}")
@@ -280,7 +297,7 @@ class Tiktok(Module):
 
     @classmethod
     def _get_cookie_filename(cls, url: str) -> str:
-        """根据站点选择本模块的 Cookie 文件。"""
+        """根据站点选择本模块的 Cookie 文件"""
         hostname = (urlparse(url).hostname or "").lower().rstrip(".")
         for domain, filename in cls.COOKIE_FILES.items():
             if hostname == domain or hostname.endswith(f".{domain}"):
@@ -288,7 +305,7 @@ class Tiktok(Module):
         return ""
 
     def _get_cookie_header(self, url: str) -> str:
-        """读取本模块目录下的 Netscape Cookie 文件并生成请求头。"""
+        """读取本模块目录下的 Netscape Cookie 文件并生成请求头"""
         cookie_path = self._get_cookie_path(url)
         if cookie_path is None:
             return ""
@@ -302,7 +319,7 @@ class Tiktok(Module):
         return "; ".join(f"{cookie.name}={cookie.value}" for cookie in cookie_jar)
 
     def _get_cookie_path(self, url: str) -> Path | None:
-        """获取本模块目录下对应站点的 Cookie 文件路径。"""
+        """获取本模块目录下对应站点的 Cookie 文件路径"""
         filename = self._get_cookie_filename(url)
         if not filename:
             return None
@@ -310,7 +327,7 @@ class Tiktok(Module):
         return cookie_path if cookie_path.is_file() else None
 
     def _download_images_as_base64(self, image_urls: list[str], referer: str) -> list[str]:
-        """携带 Cookie 下载图片并转换为 Base64，避免客户端直连抖音图片域名。"""
+        """携带 Cookie 下载图片并转换为 Base64，避免客户端直连抖音图片域名"""
         image_data = []
         with httpx.Client(follow_redirects=True, timeout=self.config["image_timeout"]) as client:
             for image_url in image_urls:
@@ -337,18 +354,18 @@ class Tiktok(Module):
 
     @classmethod
     def _host_is_allowed(cls, url: str) -> bool:
-        """校验页面请求的域名，避免短链跳转到无关站点。"""
+        """校验页面请求的域名，避免短链跳转到无关站点"""
         hostname = (urlparse(url).hostname or "").lower().rstrip(".")
         return any(hostname == host or hostname.endswith(f".{host}") for host in cls.ALLOWED_HOSTS)
 
     @classmethod
     def _extract_video_url(cls, page: str) -> str:
-        """从抖音/TikTok页面的多种状态数据中提取播放地址。"""
+        """从抖音/TikTok页面的多种状态数据中提取播放地址"""
         candidates: list[tuple[int, str]] = []
         for data in cls._iter_json_documents(page):
             cls._collect_video_urls(data, candidates)
 
-        # 页面结构变化时仍保留对常见 url_list 数组的兼容。
+        # 页面结构变化时仍保留对常见 url_list 数组的兼容
         for match in re.finditer(r"\"(?:url_list|playAddr|downloadAddr)\"\s*:\s*(\[[^\]]*\])", page):
             try:
                 values = json.loads(html.unescape(match.group(1)))
@@ -356,7 +373,7 @@ class Tiktok(Module):
                 continue
             cls._append_url_values(values, candidates, priority=1, media_only=True)
 
-        # 部分页面会把地址直接作为转义字符串嵌入 HTML。
+        # 部分页面会把地址直接作为转义字符串嵌入 HTML
         for value in re.findall(r"https?://[^\"'\\\s<>]+", page):
             if cls._looks_like_media_url(value):
                 candidates.append((3, value))
@@ -369,7 +386,7 @@ class Tiktok(Module):
 
     @classmethod
     def _extract_slides(cls, page: str) -> tuple[list[str], list[str]]:
-        """从图文页面状态数据中提取图片和视频地址。"""
+        """从图文页面状态数据中提取图片和视频地址"""
         for data in cls._iter_json_documents(page):
             media = cls._extract_slides_from_data(data)
             if any(media):
@@ -378,7 +395,7 @@ class Tiktok(Module):
 
     @classmethod
     def _find_aweme_images(cls, value) -> list | None:
-        """定位当前作品的 aweme.detail.images 图集。"""
+        """定位当前作品的 aweme.detail.images 图集"""
         if isinstance(value, dict):
             aweme = value.get("aweme")
             if isinstance(aweme, dict):
@@ -401,7 +418,7 @@ class Tiktok(Module):
 
     @classmethod
     def _extract_slides_from_data(cls, data) -> tuple[list[str], list[str]]:
-        """从作品状态、结构化图文或详情接口中提取图片和视频地址。"""
+        """从作品状态、结构化图文或详情接口中提取图片和视频地址"""
         if isinstance(data, dict) and str(data.get("@type", "")).lower() == "article":
             images = data.get("image")
             if isinstance(images, list):
@@ -413,7 +430,7 @@ class Tiktok(Module):
 
     @classmethod
     def _extract_slides_from_items(cls, images) -> tuple[list[str], list[str]]:
-        """视频条目的 urlList 是封面，播放地址需从 video 中单独提取。"""
+        """视频条目的 urlList 是封面，播放地址需从 video 中单独提取"""
         if not isinstance(images, list):
             return [], []
         candidates = []
@@ -443,7 +460,7 @@ class Tiktok(Module):
 
     @classmethod
     def _normalise_image_urls(cls, candidates: list[str]) -> list[str]:
-        """统一还原并去重图片地址。"""
+        """统一还原并去重图片地址"""
         image_urls = []
         seen = set()
         for value in candidates:
@@ -455,13 +472,13 @@ class Tiktok(Module):
 
     @classmethod
     def _extract_caption_from_data(cls, data) -> str:
-        """从作品状态或详情接口数据中提取配文。"""
+        """从作品状态或详情接口数据中提取配文"""
         caption = cls._find_caption(data)
         return html.unescape(caption).strip()[:1000] if caption else ""
 
     @classmethod
     def _extract_caption(cls, page: str) -> str:
-        """提取与作品媒体关联的配文，避免误取背景音乐标题。"""
+        """提取与作品媒体关联的配文，避免误取背景音乐标题"""
         for data in cls._iter_json_documents(page):
             caption = cls._extract_caption_from_data(data)
             if caption:
@@ -470,7 +487,7 @@ class Tiktok(Module):
 
     @classmethod
     def _find_caption(cls, value) -> str:
-        """在包含作品媒体字段的对象中查找配文。"""
+        """在包含作品媒体字段的对象中查找配文"""
         if isinstance(value, dict):
             if str(value.get("@type", "")).lower() in {"article", "videoobject"}:
                 for key in ("articleBody", "headline", "description"):
@@ -496,7 +513,7 @@ class Tiktok(Module):
 
     @classmethod
     def _iter_json_documents(cls, page: str):
-        """读取页面中常见的内嵌 JSON 状态对象。"""
+        """读取页面中常见的内嵌 JSON 状态对象"""
         patterns = [
             r"window\._ROUTER_DATA\s*=\s*(?P<data>\{.*?\})\s*;?\s*</script>",
             r"window\.__INITIAL_STATE__\s*=\s*(?P<data>\{.*?\})\s*;?\s*</script>",
@@ -521,7 +538,7 @@ class Tiktok(Module):
                     continue
                 yield data
 
-        # 新版抖音页面将作品状态放在 React Flight 数据中。
+        # 新版抖音页面将作品状态放在 React Flight 数据中
         flight_pattern = (
             r"self\.__pace_f\.push\(\[\d+,(?P<data>\"(?:\\.|[^\"\\])*\")\]\)"
         )
@@ -541,7 +558,7 @@ class Tiktok(Module):
 
     @classmethod
     def _collect_video_urls(cls, value, candidates: list[tuple[int, str]]) -> None:
-        """递归读取视频字段，兼容新旧页面的字段命名。"""
+        """递归读取视频字段，兼容新旧页面的字段命名"""
         if isinstance(value, dict):
             for key, nested in value.items():
                 normalized_key = key.replace("-", "_").lower()
@@ -574,7 +591,7 @@ class Tiktok(Module):
         priority: int,
         media_only: bool = False,
     ) -> None:
-        """将地址字段中的字符串或 url_list 统一加入候选列表。"""
+        """将地址字段中的字符串或 url_list 统一加入候选列表"""
         if isinstance(value, str):
             if not media_only or cls._looks_like_media_url(value):
                 candidates.append((priority, value))
@@ -589,7 +606,7 @@ class Tiktok(Module):
 
     @staticmethod
     def _normalise_url(value: str) -> str:
-        """还原 HTML/JSON 转义并去除抖音水印播放地址标记。"""
+        """还原 HTML/JSON 转义并去除抖音水印播放地址标记"""
         value = html.unescape(value).strip()
         try:
             value = json.loads(f'"{value}"')
@@ -603,7 +620,7 @@ class Tiktok(Module):
 
     @staticmethod
     def _looks_like_media_url(value: str) -> bool:
-        """判断普通 URL 字符串是否更像视频媒体地址。"""
+        """判断普通 URL 字符串是否更像视频媒体地址"""
         lowered = value.lower()
         return any(marker in lowered for marker in (
             "snssdk",
@@ -616,7 +633,7 @@ class Tiktok(Module):
         ))
 
     def _extract_video_with_ytdlp(self, url: str) -> tuple[str, str]:
-        """使用已安装的 yt-dlp 作为页面结构变化时的备用解析器。"""
+        """使用已安装的 yt-dlp 作为页面结构变化时的备用解析器"""
         from yt_dlp import YoutubeDL
         from yt_dlp.utils import DownloadError
 
