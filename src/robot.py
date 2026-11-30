@@ -386,20 +386,23 @@ class Concerto:
         if not event.group_id:
             self.printf(
                 f"{Fore.GREEN}[RECEIVE] {Fore.RESET}"
-                f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET}: {event.msg}"
+                f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET} "
+                f"{Fore.MAGENTA}(msg_id:{event.msg_id}){Fore.RESET}: {event.msg}"
             )
         elif event.group_id:
             if self.at_info in event.msg:
                 self.printf(
                     f"{Fore.GREEN}[RECEIVE] {Fore.RESET}群"
                     f"{Fore.MAGENTA}{event.group_name}({event.group_id}){Fore.RESET}内"
-                    f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET}: {event.msg}"
+                    f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET} "
+                    f"{Fore.MAGENTA}(msg_id:{event.msg_id}){Fore.RESET}: {event.msg}"
                 )
             elif self.config.is_show_all_msg:
                 self.printf(
                     f"{Fore.GREEN}[RECEIVE] {Fore.RESET}群"
                     f"{Fore.MAGENTA}{event.group_name}({event.group_id}){Fore.RESET}内"
-                    f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET}: {event.msg}"
+                    f"{Fore.MAGENTA}{event.user_name}({event.user_id}){Fore.RESET} "
+                    f"{Fore.MAGENTA}(msg_id:{event.msg_id}){Fore.RESET}: {event.msg}"
                 )
         self.module_handle(event, "message", auth)
 

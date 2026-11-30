@@ -492,8 +492,9 @@ class Module:
                     if failed_ok:
                         return None
                     raise
-                self.printf(f"{delay} 秒后重试...")
-                time.sleep(delay)
+                wait = min(delay * (2 ** (attempt - 1)), 30)
+                self.printf(f"{wait:g} 秒后重试...")
+                time.sleep(wait)
 
     def get_persist(self):
         """读取当前模块 ID 对应的长生命周期实例"""
