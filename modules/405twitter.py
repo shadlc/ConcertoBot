@@ -34,7 +34,7 @@ class Twitter(Module):
             "AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/120.0.0.0 Safari/537.36"
         ),
-        "api": "https://api.fxtwitter.com/{username}/status/{tweet_id}",
+        "api": "https://api.fxtwitter.com/i/status/{tweet_id}",
         "api_timeout": 15,
         "image_timeout": 20,
         "video_timeout": 30,
@@ -96,6 +96,14 @@ class Twitter(Module):
         """异常提示返回"""
         if isinstance(err, httpx.TimeoutException):
             return "推特解析失败：连接超时，稍后再试"
+        if isinstance(err, httpx.HTTPStatusError):
+            status = err.response.status_code
+            if status == 404:
+                return "推特解析失败：推文不存在或当前不可访问"
+            if status == 429:
+                return "推特解析失败：请求过于频繁，稍后再试"
+            if status >= 500:
+                return "推特解析失败：接口服务异常，稍后再试"
         if isinstance(err, httpx.HTTPError):
             return "推特解析失败：连接中断，稍后再试"
         if isinstance(err, ReferenceError):

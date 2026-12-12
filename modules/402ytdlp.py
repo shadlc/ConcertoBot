@@ -37,6 +37,11 @@ class Ytdlp(Module):
     }
     GLOBAL_CONFIG = {
         "video_path": "", # 如果不使用base64传输，则填入此路径，应该保证API部分程序能获取到相同的对应路径下的文件
+        "user_agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/120.0.0.0 Safari/537.36"
+        ),
         "headers": {},
         "av1_to_h265": False, # 开启后将下载的 AV1 视频通过 GPU 转为 H.265 再发送
         "ffmpeg_path": "ffmpeg",
@@ -68,7 +73,11 @@ class Ytdlp(Module):
 
     def __init__(self, event, auth = 0):
         """初始化支持解析的视频链接匹配规则"""
-        self.video_pattern = r"(https?://[^\s&;,\[]*(b23.tv|bilibili.com/video|youtu.be|youtube.com|v.qq.com)[^\s&;,\"\u4e00-\u9fff\[]*)"
+        self.video_pattern = (
+            r"(https?://[^\s&;,\[]*"
+            r"(?:b23\.tv|bili2233\.cn|bilibili\.com/video|youtu\.be|youtube\.com|v\.qq\.com)"
+            r"[^\s&;,\"\u4e00-\u9fff\[]*)"
+        )
         super().__init__(event, auth)
 
     @Utils.listener(lambda self: self.at_or_private() and self.au(2)
@@ -134,7 +143,9 @@ class Ytdlp(Module):
             info = self.get_info(url, opts)
             if not info:
                 return self.reply("请求失败或不支持的链接!", reply=True)
-            elif info.get("type") == "playlist" and ("bilibili.com" in url or "b23.tv" in url):
+            elif info.get("type") == "playlist" and any(
+                host in url for host in ("bilibili.com", "b23.tv", "bili2233.cn")
+            ):
                 url = info["url"] + "?p=1"
             elif info.get("type") == "playlist":
                 msg = self.parse_info(info)
@@ -354,7 +365,7 @@ class Ytdlp(Module):
         cookies_path = self.get_data_path("cookies")
         os.makedirs(cookies_path, exist_ok=True)
         path = None
-        if re.search(r"(b23.tv|bilibili.com)", url):
+        if re.search(r"(?:b23\.tv|bili2233\.cn|bilibili\.com)", url):
             path = os.path.join(cookies_path, "bilibili.txt")
         elif re.search(r"(youtu.be|youtube.com)", url):
             path = os.path.join(cookies_path, "youtube.txt")
@@ -370,7 +381,9 @@ class Ytdlp(Module):
     def get_info(self, url: str, opts: dict, max_retries=3, delay=1) -> dict:
         """获取信息"""
         try:
-            req = urllib.request.Request(url, headers=self.config.get("headers"))
+            headers = dict(self.config.get("headers") or {})
+            headers.setdefault("User-Agent", self.config["user_agent"])
+            req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req) as response:
                 url = response.url
         except Exception as e: # pylint: disable=broad-exception-caught

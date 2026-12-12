@@ -24,8 +24,8 @@ class Group(Module):
     GLOBAL_CONFIG = {
         "group_decrease_delay": 3,
         "self_introduction": True,
-        "self_intro": "你的名字叫{self_name}，你申请加入了群聊{group_name}，现在请简短礼貌的向大家介绍自己，无需其他内容",
-        "welcome": "你的名字叫{self_name}，刚刚有新成员{user_name}加入了群聊{group_name}，现在请作为群友简短友好诙谐地欢迎，无需其他内容",
+        "self_intro": "你的名字叫[{self_name}]，你申请加入了群聊[{group_name}]，现在请作为群友提及他的名字并简短友好诙谐地欢迎，无需其他内容",
+        "welcome": "你的名字叫[{self_name}]，刚刚有新成员[{user_name}]加入了群聊[{group_name}]，现在请作为群友提及他的名字并简短友好诙谐地欢迎，无需其他内容",
     }
     CONV_CONFIG = {
         "notice_cooldown_until": 0,
